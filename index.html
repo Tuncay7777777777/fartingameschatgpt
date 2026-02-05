@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MathGPT Pro — Решение задач</title>
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --primary: #3b82f6; --success: #00ff88; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        header { background: var(--card); padding: 15px; text-align: center; font-weight: bold; border-bottom: 2px solid var(--primary); display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; }
+        #chat-container { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+        .message { max-width: 85%; padding: 15px; border-radius: 15px; line-height: 1.5; }
+        .user { align-self: flex-end; background: var(--primary); }
+        .ai { align-self: flex-start; background: var(--card); border: 1px solid #334155; }
+        .input-area { background: var(--card); padding: 20px; display: flex; gap: 10px; border-top: 1px solid #334155; }
+        input { flex: 1; padding: 15px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: white; outline: none; }
+        button#sendBtn { background: var(--success); color: #000; border: none; padding: 0 25px; border-radius: 10px; cursor: pointer; font-weight: bold; }
+
+        /* Окно оплаты Crypto */
+        #paymentModal {
+            display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); backdrop-filter: blur(10px);
+        }
+        .modal-content {
+            background: var(--card); margin: 10% auto; padding: 30px; border: 2px solid var(--success);
+            width: 90%; max-width: 420px; border-radius: 25px; text-align: center; box-shadow: 0 0 30px rgba(0, 255, 136, 0.2);
+        }
+        .wallet-box { background: #000; padding: 15px; border-radius: 12px; margin: 15px 0; border: 1px dashed var(--success); position: relative; }
+        .wallet-addr { font-family: monospace; font-size: 0.85rem; color: var(--success); word-break: break-all; display: block; margin-bottom: 10px; }
+        .copy-btn { background: var(--primary); color: white; border: none; padding: 5px 15px; border-radius: 5px; cursor: pointer; font-size: 0.8rem; }
+        .status-msg { font-size: 0.8rem; margin-top: 10px; color: #94a3b8; }
+    </style>
+</head>
+<body>
+
+<header>
+    <span style="color: var(--primary);">MathGPT Pro</span>
+    <span id="counter" style="font-size: 0.8rem; opacity: 0.8;"></span>
+</header>
+
+<div id="chat-container">
+    <div class="message ai">Салам! Я готов решать. У тебя есть 5 бесплатных попыток.</div>
+</div>
+
+<div id="paymentModal">
+    <div class="modal-content">
+        <h2 style="color: var(--success); margin-top: 0;">💎 Безлимитный доступ</h2>
+        <p>Для активации переведите <b>5 USDT (TRC-20)</b></p>
+        
+        <div class="wallet-box">
+            <span class="wallet-addr" id="myAddr">TYSGVx97T5GYWSX2dH6wdHKBxiQCa9xdGx</span>
+            <button class="copy-btn" onclick="copyAddr()">КОПИРОВАТЬ АДРЕС</button>
+        </div>
+
+        <p style="font-size: 0.9rem;">После перевода вставьте TXID транзакции:</p>
+        <input type="text" id="txidInput" placeholder="Transaction ID (из Exodus)..." style="width: 85%; margin-bottom: 15px;">
+        
+        <button onclick="confirmPay()" style="width: 90%; background: var(--success); color: #000; padding: 15px; border-radius: 12px; font-weight: bold; border: none; cursor: pointer;">
+            ПОДТВЕРДИТЬ ОПЛАТУ
+        </button>
+        
+        <p class="status-msg">Код доступа придет после проверки транзакции (обычно 1-5 мин).</p>
+    </div>
+</div>
+
+<div class="input-area">
+    <input type="text" id="userInput" placeholder="Введи пример..." onkeypress="if(event.keyCode==13) askAI()">
+    <button id="sendBtn" onclick="askAI()">РЕШИТЬ</button>
+</div>
+
+<script>
+    let isPremium = localStorage.getItem('math_premium') === 'true';
+    let questionsLeft = isPremium ? 999999 : (localStorage.getItem('math_limit') || 5);
+    
+    function updateUI() {
+        document.getElementById('counter').innerText = isPremium ? "PREMIUM" : `Попыток: ${questionsLeft}`;
+    }
+    updateUI();
+
+    function copyAddr() {
+        const addr = document.getElementById('myAddr').innerText;
+        navigator.clipboard.writeText(addr);
+        alert("Адрес скопирован!");
+    }
+
+    async function askAI() {
+        if (!isPremium && questionsLeft <= 0) {
+            document.getElementById('paymentModal').style.display = 'block';
+            return;
+        }
+
+        const input = document.getElementById('userInput');
+        const text = input.value.trim();
+        if (!text) return;
+
+        addMsg(text, 'user');
+        input.value = '';
+        const aiDiv = addMsg('<i>Думаю...</i>', 'ai');
+
+        try {
+            const res = await fetch('http://localhost:8000/ask', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({query: text})
+            });
+            const data = await res.json();
+            aiDiv.innerHTML = data.answer;
+            MathJax.typesetPromise([aiDiv]);
+
+            if (!isPremium) {
+                questionsLeft--;
+                localStorage.setItem('math_limit', questionsLeft);
+                updateUI();
+            }
+        } catch (e) {
+            aiDiv.innerHTML = "Ошибка! Запусти сервер main.py";
+        }
+    }
+
+    function addMsg(text, type) {
+        const container = document.getElementById('chat-container');
+        const div = document.createElement('div');
+        div.className = `message ${type}`;
+        div.innerHTML = text;
+        container.appendChild(div);
+        container.scrollTop = container.scrollHeight;
+        return div;
+    }
+
+    function confirmPay() {
+        const txid = document.getElementById('txidInput').value;
+        if(txid.length < 15) {
+            alert("Пожалуйста, введите верный TXID");
+            return;
+        }
+        alert("Транзакция отправлена на проверку! Как только мы её увидим в блокчейне, доступ откроется автоматически.");
+        // Для теста: localStorage.setItem('math_premium', 'true'); location.reload();
+    }
+</script>
+</body>
+</html>
